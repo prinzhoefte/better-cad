@@ -1171,6 +1171,9 @@ impl App {
             let dots = ".".repeat(((get_time() * 3.0) as usize) % 4);
             info = format!("Updating{:<3}   {}", dots, info);
         }
+        if self.remote.as_ref().map_or(false, |r| r.active()) {
+            info = format!("Claude connected   {}", info);
+        }
         let iw = text_w(&info, 15);
         text(&info, w - iw - 10.0, y + 17.0, 15, C_TEXT);
         let msg = fit_tail(&self.status, w - iw - 30.0, 15);

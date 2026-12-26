@@ -95,6 +95,24 @@ pub fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
 #[cfg(unix)]
 pub use unix::*;
 
+/// Without Unix sockets there is no remote control; the app runs without it.
+#[cfg(not(unix))]
+pub struct Server {
+    pub rx: mpsc::Receiver<Incoming>,
+}
+
+#[cfg(not(unix))]
+impl Server {
+    pub fn active(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(not(unix))]
+pub fn start_server() -> std::io::Result<Server> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "not supported on this platform"))
+}
+
 #[cfg(unix)]
 mod unix {
     use super::*;
