@@ -1219,26 +1219,9 @@ impl App {
     /// constraints. With Geometrical Constraints on, SmartPick constraints are added too.
     pub fn add_shapes_as(&mut self, shapes: Vec<Shape>, select: bool, centred: bool) -> bool {
         for s in &shapes {
-            if matches!(s, Shape::Point { .. }) {
-                continue;
-            }
-            if s.is_open() {
-                let c = s.curve();
-                let len: f64 = c.windows(2).map(|w| (w[1] - w[0]).length()).sum();
-                if len < 1e-6 {
-                    self.err("That element is too small.");
-                    return false;
-                }
-            } else {
-                let o = s.outline();
-                if o.len() < 3 || signed_area(&o).abs() < 1e-6 {
-                    self.err("That shape is too small.");
-                    return false;
-                }
-                if segments_self_intersect(&o) {
-                    self.err("A closed shape must not cross itself.");
-                    return false;
-                }
+            if let Err(e) = check_new_shape(s) {
+                self.err(e);
+                return false;
             }
         }
         self.checkpoint();

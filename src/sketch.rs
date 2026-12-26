@@ -37,6 +37,29 @@ fn arc_pts(c: DVec2, r: f64, a0: f64, a1: f64, out: &mut Vec<DVec2>) {
     }
 }
 
+/// Whether a new element is big enough to keep, and a closed one does not cross itself.
+pub fn check_new_shape(s: &Shape) -> Result<(), &'static str> {
+    if matches!(s, Shape::Point { .. }) {
+        return Ok(());
+    }
+    if s.is_open() {
+        let c = s.curve();
+        let len: f64 = c.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+        if len < 1e-6 {
+            return Err("That element is too small.");
+        }
+    } else {
+        let o = s.outline();
+        if o.len() < 3 || signed_area(&o).abs() < 1e-6 {
+            return Err("That shape is too small.");
+        }
+        if segments_self_intersect(&o) {
+            return Err("A closed shape must not cross itself.");
+        }
+    }
+    Ok(())
+}
+
 pub fn sweep_deg(a0: f64, a1: f64) -> f64 {
     let s = (a1 - a0).rem_euclid(360.0);
     if s < 1e-9 { 360.0 } else { s }

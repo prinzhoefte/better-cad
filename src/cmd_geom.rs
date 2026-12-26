@@ -44,7 +44,7 @@ pub fn mesh_before(part: &Part, before: Option<u32>) -> Result<Arc<Mesh>, String
     Ok(Arc::new(Mesh::from_solid(body)))
 }
 
-fn vec3(v: &Value, what: &str) -> Result<DVec3, String> {
+pub(crate) fn vec3(v: &Value, what: &str) -> Result<DVec3, String> {
     let a = v.as_array().filter(|a| a.len() == 3).ok_or_else(|| format!("'{}' must be [x, y, z]", what))?;
     let n: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
     if n.len() != 3 {
