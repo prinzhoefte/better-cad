@@ -6,7 +6,32 @@ use crate::cmd;
 use crate::model::*;
 use crate::remote::{Incoming, Response};
 use crate::session::{self, EditState};
+use crate::ui::{set_ui_camera, sh, sw};
+use crate::view::{draw_background, quat_from_back_up};
+use macroquad::prelude::*;
 use serde_json::{json, Value};
+use std::sync::mpsc::Sender;
+
+/// A screenshot rendered offscreen, read back on the next frame (once the GPU has drawn it).
+pub struct Shot {
+    id: u64,
+    reply: Sender<Response>,
+    rt: RenderTarget,
+    w: u32,
+    h: u32,
+    view: String,
+}
+
+/// The standard views: name, direction towards the viewer, up (as the View toolbar has them).
+const VIEWS: [(&str, [f32; 3], [f32; 3]); 7] = [
+    ("iso", [1.0, 1.0, 0.8], [0.0, 0.0, 1.0]),
+    ("front", [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ("back", [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ("left", [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
+    ("right", [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+    ("top", [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]),
+    ("bottom", [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]),
+];
 
 const PLANES: [&str; 3] = ["xy", "yz", "zx"];
 
@@ -30,6 +55,14 @@ impl App {
             while let Ok(i) = srv.rx.try_recv() {
                 incoming.push(i);
             }
+        }
+        // screenshots rendered last frame are drawn by now
+        for shot in std::mem::take(&mut self.shots) {
+            let r = read_shot(&shot);
+            let _ = shot.reply.send(match r {
+                Ok(png) => Response::ok(shot.id, json!({"png_base64": crate::remote::base64_encode(&png), "width": shot.w, "height": shot.h, "view": shot.view})),
+                Err(e) => Response::err(shot.id, e),
+            });
         }
         for inc in incoming {
             self.remote_request(inc);
@@ -162,7 +195,69 @@ impl App {
         })
     }
 
-    fn remote_screenshot(&mut self, id: u64, _args: &Value, reply: std::sync::mpsc::Sender<Response>) {
-        let _ = reply.send(Response::err(id, "screenshots are not available yet"));
+    /// Renders the scene offscreen from the user's view or a standard one; the user's camera
+    /// and settings are put back exactly as they were.
+    fn remote_screenshot(&mut self, id: u64, args: &Value, reply: Sender<Response>) {
+        let view = args["view"].as_str().unwrap_or("current").to_string();
+        let size = |k: &str, d: u64| match &args[k] {
+            Value::Null => Some(d),
+            v => v.as_u64().filter(|n| (64..=4096).contains(n)),
+        };
+        let (Some(w), Some(h)) = (size("width", 1024), size("height", 768)) else {
+            let _ = reply.send(Response::err(id, "width and height must be between 64 and 4096"));
+            return;
+        };
+        let (w, h) = (w as u32, h as u32);
+        let aspect = w as f32 / h as f32;
+        let temp = if view == "current" {
+            let mut v = self.view.clone();
+            v.anim = None;
+            v
+        } else if let Some((_, back, up)) = VIEWS.iter().find(|v| v.0 == view) {
+            let b = self.scene_bbox();
+            self.view.fitted(&b, quat_from_back_up(Vec3::from(*back), Vec3::from(*up)), aspect)
+        } else {
+            let _ = reply.send(Response::err(id, format!("unknown view '{}': use current, iso, front, back, top, bottom, left or right", view)));
+            return;
+        };
+        let rt = render_target_ex(w, h, RenderTargetParams { sample_count: 4, depth: true });
+        let saved = std::mem::replace(&mut self.view, temp);
+        let (edges, real) = (self.show_edges, self.realistic);
+        self.show_edges = args["edges"].as_bool().unwrap_or(edges);
+        self.realistic = args["realistic"].as_bool().unwrap_or(real);
+        let hover = self.hover.take();
+
+        let mut c2 = Camera2D::from_display_rect(Rect::new(0.0, 0.0, sw(), sh()));
+        c2.render_target = Some(rt.clone());
+        set_camera(&c2);
+        clear_background(WHITE);
+        draw_background(self.realistic);
+        let mut c3 = self.view.camera();
+        c3.render_target = Some(rt.clone());
+        c3.aspect = Some(aspect);
+        set_camera(&c3);
+        self.rend.set_lights(&self.view);
+        self.rend.set_view_scale(&self.view);
+        self.draw_scene();
+        set_ui_camera();
+
+        self.view = saved;
+        self.show_edges = edges;
+        self.realistic = real;
+        self.hover = hover;
+        self.rend.set_lights(&self.view);
+        self.rend.set_view_scale(&self.view);
+        self.shots.push(Shot { id, reply, rt, w, h, view });
     }
+}
+
+/// The PNG bytes of a rendered screenshot.
+fn read_shot(s: &Shot) -> Result<Vec<u8>, String> {
+    let img = s.rt.texture.get_texture_data();
+    let path = std::env::temp_dir().join(format!("bettercad-shot-{}-{}.png", std::process::id(), s.id));
+    let p = path.to_string_lossy().to_string();
+    img.export_png(&p);
+    let bytes = std::fs::read(&path).map_err(|e| format!("could not read the screenshot back ({})", e));
+    let _ = std::fs::remove_file(&path);
+    bytes
 }

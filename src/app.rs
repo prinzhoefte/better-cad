@@ -149,6 +149,8 @@ pub struct App {
     pub remote: Option<crate::remote::Server>,
     /// remote replies waiting for a rebuild
     pub rqueue: crate::session::Queue,
+    /// remote screenshots rendered and waiting to be read back
+    pub shots: Vec<crate::app_remote::Shot>,
 }
 
 impl App {
@@ -196,6 +198,7 @@ impl App {
             part_counter: 1,
             remote: None,
             rqueue: Default::default(),
+            shots: vec![],
         };
         a.view.fit(&Aabb { min: DVec3::splat(-50.0), max: DVec3::splat(50.0) }, None);
         a.view.anim = None;
@@ -405,7 +408,7 @@ impl App {
 
     // ------------------------------------------------------------ drawing the scene
 
-    fn draw_scene(&mut self) {
+    pub(crate) fn draw_scene(&mut self) {
         let model_part = self.part_model();
         let sel_tint = vec4(1.0, 0.55, 0.1, 0.45);
         // realistic rendering shows the finishes and no edge lines (like shading with material)
