@@ -338,6 +338,16 @@ impl Part {
 
     /// Deletes a feature and every feature that depends on it. Returns names deleted.
     pub fn delete_feature(&mut self, id: u32) -> Vec<String> {
+        let doomed = self.dependents(id);
+        let first = self.features.iter().position(|f| doomed.contains(&f.id)).unwrap_or(0);
+        let names = self.features.iter().filter(|f| doomed.contains(&f.id)).map(|f| f.name.clone()).collect();
+        self.features.retain(|f| !doomed.contains(&f.id));
+        self.touch(first);
+        names
+    }
+
+    /// Feature `id` and every feature built from it, directly or through others.
+    pub fn dependents(&self, id: u32) -> Vec<u32> {
         let mut doomed = vec![id];
         let mut changed = true;
         while changed {
@@ -352,11 +362,7 @@ impl Part {
                 }
             }
         }
-        let first = self.features.iter().position(|f| doomed.contains(&f.id)).unwrap_or(0);
-        let names = self.features.iter().filter(|f| doomed.contains(&f.id)).map(|f| f.name.clone()).collect();
-        self.features.retain(|f| !doomed.contains(&f.id));
-        self.touch(first);
-        names
+        doomed
     }
 
     fn start_job(&self) -> BuildJob {

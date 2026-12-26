@@ -1,5 +1,8 @@
 mod app;
 mod catpart;
+mod cmd;
+mod cmd_geom;
+mod cmd_sketch;
 mod files;
 mod geom;
 mod model;
