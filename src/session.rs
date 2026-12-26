@@ -31,7 +31,8 @@ pub fn targets(part: &Part, cmd: &str, args: &Value) -> Vec<u32> {
     }
 }
 
-/// Why a command has to wait for the user, if it does. Reads never wait.
+/// Why a command has to wait for the user, if it does. Reads never wait; writes wait while a
+/// modal dialog or a feature dialog is open, and while the user sketches in what they change.
 pub fn blocked(spec: &CmdSpec, targets: &[u32], st: &EditState) -> Option<String> {
     if !spec.writes {
         return None;
@@ -39,10 +40,18 @@ pub fn blocked(spec: &CmdSpec, targets: &[u32], st: &EditState) -> Option<String
     if st.modal {
         return Some("the user has a dialog open".into());
     }
-    targets
-        .iter()
-        .find(|t| Some(**t) == st.sketch_open || Some(**t) == st.feature_dialog)
-        .map(|t| format!("the user is editing feature {}: wait until they finish, or ask them", t))
+    let busy = |t: u32| Some(format!("the user is editing feature {}: wait until they finish, or ask them", t));
+    // Cancel in a feature dialog undoes the last step, so nothing may come in between; and
+    // undo / redo must not take back the user's own steps while they edit
+    if let Some(t) = st.feature_dialog {
+        return busy(t);
+    }
+    if matches!(spec.name, "undo" | "redo") {
+        if let Some(t) = st.sketch_open {
+            return busy(t);
+        }
+    }
+    targets.iter().find(|t| Some(**t) == st.sketch_open).and_then(|t| busy(*t))
 }
 
 struct Pending {
@@ -120,6 +129,26 @@ mod tests {
         let d = EditState { feature_dialog: Some(5), ..st() };
         assert!(blocked(spec("edit_feature").unwrap(), &[5], &d).is_some());
         assert!(blocked(spec("tree").unwrap(), &[], &EditState { modal: true, ..st() }).is_none());
+    }
+
+    #[test]
+    fn feature_dialog_blocks_all_writes() {
+        // Cancel in the dialog undoes the last step, which must still be the user's
+        let d = EditState { feature_dialog: Some(5), ..st() };
+        assert!(blocked(spec("add_feature").unwrap(), &[], &d).unwrap().contains("feature 5"));
+        assert!(blocked(spec("edit_feature").unwrap(), &[7], &d).is_some());
+        assert!(blocked(spec("undo").unwrap(), &[], &d).is_some());
+        assert!(blocked(spec("faces").unwrap(), &[], &d).is_none());
+    }
+
+    #[test]
+    fn undo_waits_while_sketching() {
+        let s = EditState { sketch_open: Some(2), ..st() };
+        assert!(blocked(spec("undo").unwrap(), &[], &s).unwrap().contains("feature 2"));
+        assert!(blocked(spec("redo").unwrap(), &[], &s).is_some());
+        assert!(blocked(spec("undo").unwrap(), &[], &st()).is_none());
+        // other writes may go on while the user sketches something else
+        assert!(blocked(spec("add_feature").unwrap(), &[], &s).is_none());
     }
 
     #[test]

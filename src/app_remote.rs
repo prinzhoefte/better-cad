@@ -89,11 +89,12 @@ impl App {
         let tg = self.part().map(|p| session::targets(p, &req.cmd, &args)).unwrap_or_default();
         if let Some(why) = session::blocked(sp, &tg, &st) {
             // name the feature the user is editing
-            let named = tg.iter().find(|t| Some(**t) == st.sketch_open || Some(**t) == st.feature_dialog).and_then(|t| self.part().and_then(|p| p.feature(*t)).map(|f| (*t, f.name.clone())));
-            let why = match named {
-                Some((t, n)) => why.replace(&format!("feature {}", t), &format!("{} (feature {})", n, t)),
-                None => why,
-            };
+            let mut why = why;
+            for t in [st.feature_dialog, st.sketch_open].into_iter().flatten() {
+                if let Some(f) = self.part().and_then(|p| p.feature(t)) {
+                    why = why.replace(&format!("feature {}:", t), &format!("{} (feature {}):", f.name, t));
+                }
+            }
             return fail(why);
         }
         match req.cmd.as_str() {

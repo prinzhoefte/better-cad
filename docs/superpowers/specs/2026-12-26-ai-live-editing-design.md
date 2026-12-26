@@ -209,6 +209,9 @@ Requests run between frames, on the main thread, so they never race the UI. The 
   - a dress-up pick in progress for X.
 
   Nothing changes in that case.
+- **While any feature dialog is open, every write waits** (changed during the build): Cancel
+  in a feature dialog undoes the last step, which must still be the user's. For the same
+  reason, `undo` and `redo` wait while the Sketcher is open.
 - **Writes to other features** go through. After any write, the app runs the same repair as
   after undo or redo (`after_history`-style): drop the selection and drags that no longer
   exist, and close the Sketcher if its sketch was deleted.

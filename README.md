@@ -91,7 +91,7 @@ BetterCAD uses [macroquad](https://github.com/not-fl3/macroquad), which also run
 
 ### Working with an AI
 
-While BetterCAD is open, an AI assistant such as Claude can work on the same part as you. It can read the feature tree, add and edit sketches and features, find edges and faces to fillet or shell, see what you have selected, and take screenshots. Its changes appear in the window straight away, each one is a single undo step (Ctrl+Z works as usual), and the status bar shows **Claude connected** while it is working. If you are editing a feature, changes to that feature wait until you are done. It never saves: that stays with you.
+While BetterCAD is open, an AI assistant such as Claude can work on the same part as you. It can read the feature tree, add and edit sketches and features, find edges and faces to fillet or shell, see what you have selected, and take screenshots. Its changes appear in the window straight away, each one is a single undo step (Ctrl+Z works as usual), and the status bar shows **Claude connected** while it is working. While you have a feature's dialog open, or are sketching in what it wants to change, its changes wait until you are done. It never saves: that stays with you.
 
 It connects through a local socket that only your user account can reach, in one of two ways:
 
