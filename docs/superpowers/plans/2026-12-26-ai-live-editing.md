@@ -129,7 +129,7 @@ Below, `$CARGO` means whichever form works. The baseline is 41 passed and 1 igno
   - `box_vertical_edges`: `edges {"parallel":"z"}` → 4 entries, all `convex: true`.
   - `fillet_from_queried_edges`: take the `ref`s of the edges `{"parallel":"z"}`. `add_feature` a Fillet with radius 2 using them → no build errors, and the volume is less than 6000.
   - `edges_before_fillet`: `edges {"before": fillet_id, "parallel":"z"}` still returns 4.
-  - `on_face_filter`: on the box, `edges {"on_face":{"p":top centre,"n":[0,0,1]}}` → 4 edges.
+  - `on_face_filter`: on the box, `edges {"on_face": <the ref from `faces {"normal":[0,0,1]}`>}` → 4 edges.
   - `before_first_feature_errors`: `body {"before": first_id}` → Err.
 - [ ] **Step 2: Run** `$CARGO test cmd_geom::` → FAIL.
 - [ ] **Step 3: Implement** to the interfaces above.
@@ -175,7 +175,7 @@ Below, `$CARGO` means whichever form works. The baseline is 41 passed and 1 igno
   - `batch_indices_shift`: rect, then in a second batch `[remove_element 0, constrain Length refs [{"Elem":0}] value 30]` → OK, with 3 lines.
   - `sketch_edit_on_pad_errors`: `sketch_edit {"id": pad_id, ...}` → Err containing `"not a sketch"`.
   - `pad_of_built_sketch`: a rect with 40/30 lengths, then `add_feature` Pad length 10 → volume ≈ 12000.
-  - `sketch_on_face`: a box, then `new_sketch {"on":{"face":{p:[0,0,15],n:[0,0,1]}}}` (box c=30 centred on z?). Use the top-face `ref` from `faces` → the frame normal is (0,0,1).
+  - `sketch_on_face`: a box, then `new_sketch {"on":{"face": <the flat face ref from `faces {"normal":[0,0,1]}`>}}` → the sketch frame normal is (0,0,1), and the frame origin lies on that face.
 - [ ] **Step 2: Run** `$CARGO test cmd_sketch::` → FAIL.
 - [ ] **Step 3: Implement**, including moving `check_new_shape` (the existing Sketcher behaviour stays the same; the self-test still covers it).
 - [ ] **Step 4: Run** `$CARGO test` → PASS.
@@ -204,6 +204,7 @@ Below, `$CARGO` means whichever form works. The baseline is 41 passed and 1 igno
   - It reads lines. A line that fails to parse is answered directly with `Response::err(0, "bad request: …")`.
   - Otherwise it sends an `Incoming` and waits with `recv_timeout(60 s)`. On a timeout it answers `"BetterCAD took too long to answer"`.
   - The connection stays open for further lines.
+  - `start_server` first deletes stale `*.sock` files in the directory (the same connect test as `find_instance_in`).
 
 - [ ] **Step 1: Write the failing tests** (in a temp dir under `std::env::temp_dir()`):
   - `base64_roundtrip`: `""`, `"f"`, `"fo"`, `"foo"`, and bytes 0..=255 round-trip. `base64_encode(b"foo") == "Zm9v"`.
@@ -379,7 +380,7 @@ Below, `$CARGO` means whichever form works. The baseline is 41 passed and 1 igno
 - `scripts/remote-e2e.sh BIN`:
   - It starts `Xvfb :97`, then `BIN` on `DISPLAY=:97` with `XDG_RUNTIME_DIR` set to a fresh temp dir.
   - It waits up to 20 s for `BIN ctl status` to succeed, then runs the worked example from the skill.
-  - It asserts: `build.errors` is empty; `body.volume` is within 1 % of 80·50·10 − π·10²·10 minus the fillet loss (read and print the value, and assert it lies between 36 000 and 37 000); `screenshot {"view":"iso"}` with `--out` writes a PNG whose first 8 bytes are the PNG signature; `screenshot {"width":0}` exits 1; `undo` then `tree` shows one fewer feature.
+  - It asserts: `build.errors` is empty; `body.volume` (expected ≈ 36 644 = 80·50·10 − π·10²·10 − 4·(25 − 25π/4)·10) lies between 36 000 and 37 000; `screenshot {"view":"iso"}` with `--out` writes a PNG whose first 8 bytes are the PNG signature; `screenshot {"width":0}` exits 1; `undo` then `tree` shows one fewer feature.
   - It kills both processes. On NixOS, run it inside a nix shell that provides `libGL`, `libX11` and `libXi` on `LD_LIBRARY_PATH` (document this at the top of the script).
 
 - [ ] **Step 1:** Write `scripts/remote-e2e.sh` (the failing check: it fails until the docs' worked example is right).
