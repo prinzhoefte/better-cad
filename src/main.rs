@@ -1,12 +1,20 @@
 mod app;
+mod app_remote;
 mod catpart;
+mod ctl;
+mod cmd;
+mod cmd_geom;
+mod cmd_sketch;
 mod files;
 mod geom;
 mod model;
+mod remote;
+mod session;
 mod panels;
 mod dims;
 mod dressup;
 mod measure;
+mod mcp;
 mod sketch;
 mod sketcher;
 mod ui;
@@ -780,8 +788,17 @@ impl SelfTest {
     }
 }
 
-#[macroquad::main(window_conf)]
-async fn main() {
+fn main() {
+    // `bettercad ctl ...` and `bettercad mcp` talk to a running BetterCAD and open no window
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(|s| s.as_str()) {
+        Some("ctl") => std::process::exit(ctl::main(&args[2..])),
+        Some("mcp") => std::process::exit(mcp::main()),
+        _ => macroquad::Window::from_config(window_conf(), amain()),
+    }
+}
+
+async fn amain() {
     let shot = arg_value("--screenshot");
     let selftest = arg_value("--self-test");
     // interface size: the saved choice for normal use; 100 % for automatic checks unless --scale
@@ -791,6 +808,13 @@ async fn main() {
         ui::load_ui_scale();
     }
     let mut app = App::new();
+    // let an agent (e.g. Claude) work on the open document, except in automatic checks
+    if shot.is_none() && selftest.is_none() {
+        match remote::start_server() {
+            Ok(srv) => app.remote = Some(srv),
+            Err(e) => eprintln!("BetterCAD: remote control is off ({})", e),
+        }
+    }
     // open a document given on the command line (e.g. a double-clicked file)
     let args: Vec<String> = std::env::args().collect();
     if let Some(f) = args.iter().skip(1).find(|a| !a.starts_with("--") && [".bcpart", ".bcasm", ".stl", ".obj", ".catpart"].iter().any(|e| a.to_lowercase().ends_with(e))) {

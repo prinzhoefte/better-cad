@@ -86,6 +86,19 @@ BetterCAD uses [macroquad](https://github.com/not-fl3/macroquad), which also run
 | `bettercad --scale 150` | Start with the interface at 150 % |
 | `bettercad --screenshot out.png` | Render a few frames, save a screenshot, quit |
 | `bettercad --self-test results.json` | Run the scripted end-to-end UI test and write the results |
+| `bettercad ctl <command> [json]` | Send one command to the running BetterCAD (see below) |
+| `bettercad mcp` | MCP server for AI assistants, forwarding to the running BetterCAD |
+
+### Working with an AI
+
+While BetterCAD is open, an AI assistant such as Claude can work on the same part as you. It can read the feature tree, add and edit sketches and features, find edges and faces to fillet or shell, see what you have selected, and take screenshots. Its changes appear in the window straight away, each one is a single undo step (Ctrl+Z works as usual), and the status bar shows **Claude connected** while it is working. While you have a feature's dialog open, or are sketching in what it wants to change, its changes wait until you are done. It never saves: that stays with you.
+
+It connects through a local socket that only your user account can reach, in one of two ways:
+
+- **MCP:** build the release binary (`cargo build --release`). Claude Code then picks up `.mcp.json` in this folder and offers the `bettercad` tools. Other MCP clients can run `target/release/bettercad mcp`.
+- **Command line:** `bettercad ctl --help` lists the commands, e.g. `bettercad ctl tree` or `bettercad ctl --out view.png screenshot '{"view":"iso"}'`.
+
+`.claude/skills/bettercad/SKILL.md` explains the commands to an assistant, with a worked example. `scripts/remote-e2e.sh target/release/bettercad` runs that example as an end-to-end test on a virtual screen (it needs Xvfb).
 
 ---
 
@@ -144,6 +157,9 @@ The unit tests cover geometry, the sketch solver and features. The `--self-test`
 | `src/dressup.rs` | Fillets, chamfers, draft, shell, thickness |
 | `src/measure.rs` | Measuring in sketches and in 3D |
 | `src/view.rs`, `src/ui.rs` | Camera and the immediate-mode widget kit |
+| `src/cmd.rs`, `src/cmd_geom.rs`, `src/cmd_sketch.rs` | Remote commands: the command table, features, geometry queries, sketches |
+| `src/remote.rs`, `src/session.rs`, `src/app_remote.rs` | The control socket, sharing the document with the user, the app's side |
+| `src/ctl.rs`, `src/mcp.rs` | `bettercad ctl` and the MCP server |
 
 ---
 

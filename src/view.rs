@@ -9,6 +9,7 @@ use crate::ui::{sh, sw};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct View {
     pub target: Vec3,
     pub rot: Quat,
@@ -129,12 +130,20 @@ impl View {
         self.anim = Some((self.rot, rot, self.target, target, self.dist, dist, 0.0));
     }
     pub fn fit(&mut self, b: &Aabb, keep_rot: Option<Quat>) {
-        let (c, r) = if b.valid() { (b.center().as_vec3(), (b.size().length() as f32 * 0.5).max(5.0)) } else { (Vec3::ZERO, 60.0) };
+        let (c, r, dist) = self.fit_params(b, sw() / sh());
         self.scene_radius = r;
-        let aspect = sw() / sh();
-        let half = (self.fov / 2.0).tan() * aspect.min(1.0);
-        let dist = r / half * 1.15;
         self.animate_to(keep_rot.unwrap_or(self.rot), c, dist);
+    }
+    /// Centre, radius and camera distance that show all of `b` in a picture of `aspect`.
+    fn fit_params(&self, b: &Aabb, aspect: f32) -> (Vec3, f32, f32) {
+        let (c, r) = if b.valid() { (b.center().as_vec3(), (b.size().length() as f32 * 0.5).max(5.0)) } else { (Vec3::ZERO, 60.0) };
+        let half = (self.fov / 2.0).tan() * aspect.min(1.0);
+        (c, r, r / half * 1.15)
+    }
+    /// A copy looking at all of `b` from `rot`, for a picture of `aspect`, without animating.
+    pub fn fitted(&self, b: &Aabb, rot: Quat, aspect: f32) -> View {
+        let (c, r, dist) = self.fit_params(b, aspect);
+        View { target: c, rot, dist, scene_radius: r, anim: None, ..self.clone() }
     }
     pub fn update(&mut self, dt: f32) {
         if let Some((r0, r1, t0, t1, d0, d1, mut k)) = self.anim {
@@ -559,5 +568,27 @@ pub fn draw_background(studio: bool) {
             1.0,
         );
         draw_rectangle(0.0, h * t0, w, h / steps as f32 + 1.0, c);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::DVec3;
+
+    #[test]
+    fn fitted_does_not_animate_and_frames_box() {
+        let v = View::new();
+        let before = (v.rot, v.target, v.dist);
+        let rot = quat_from_back_up(vec3(1.0, 1.0, 0.8), Vec3::Z);
+        let b = Aabb { min: DVec3::ZERO, max: DVec3::splat(10.0) };
+        let f = v.fitted(&b, rot, 2.0);
+        assert!(f.anim.is_none());
+        assert!((f.target - vec3(5.0, 5.0, 5.0)).length() < 1e-5);
+        assert!(f.rot.dot(rot).abs() > 0.99999);
+        assert!(f.dist > 0.0);
+        // a narrower picture needs the camera further away
+        assert!(v.fitted(&b, rot, 0.5).dist > f.dist);
+        assert_eq!((v.rot, v.target, v.dist), before);
     }
 }
