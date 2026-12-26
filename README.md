@@ -98,6 +98,8 @@ It connects through a local socket that only your user account can reach, in one
 - **MCP:** build the release binary (`cargo build --release`). Claude Code then picks up `.mcp.json` in this folder and offers the `bettercad` tools. Other MCP clients can run `target/release/bettercad mcp`.
 - **Command line:** `bettercad ctl --help` lists the commands, e.g. `bettercad ctl tree` or `bettercad ctl --out view.png screenshot '{"view":"iso"}'`.
 
+If you have several BetterCAD windows open, `bettercad ctl instances` lists them with their process ids and what each has open; `--instance PID` (or the `instance` argument of any MCP tool) picks one. Without it, commands go to the most recently started window.
+
 `.claude/skills/bettercad/SKILL.md` explains the commands to an assistant, with a worked example. `scripts/remote-e2e.sh target/release/bettercad` runs that example as an end-to-end test on a virtual screen (it needs Xvfb).
 
 ---

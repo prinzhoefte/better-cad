@@ -22,11 +22,30 @@ pub fn main() -> i32 {
     0
 }
 
+/// The tool every other tool's `instance` refers to.
+pub const INSTANCES: &str = "instances";
+
+/// Takes `instance` out of a tool's arguments: which window to talk to, if the caller said.
+/// It is an MCP-level argument, so the app never sees it.
+pub fn take_instance(args: &mut Value) -> Result<Option<u32>, String> {
+    match args.as_object_mut().and_then(|o| o.remove("instance")) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64().filter(|n| *n <= u32::MAX as u64) {
+            Some(n) => Ok(Some(n as u32)),
+            None => Err("'instance' must be a process id, e.g. 7008 (the instances tool lists them)".into()),
+        },
+    }
+}
+
 /// A tool call sent on to the running app (found again on every call, so a restarted app
 /// is picked up).
 #[cfg(unix)]
-fn forward(name: &str, args: Value) -> Result<Value, String> {
-    let path = crate::remote::find_instance(None)?;
+fn forward(name: &str, mut args: Value) -> Result<Value, String> {
+    if name == INSTANCES {
+        return Ok(json!({ "instances": crate::remote::instances() }));
+    }
+    let pick = take_instance(&mut args)?;
+    let path = crate::remote::find_instance(pick)?;
     let r = crate::remote::call(&path, name, args)?;
     if r.ok {
         Ok(r.result.unwrap_or(Value::Null))
@@ -38,6 +57,19 @@ fn forward(name: &str, args: Value) -> Result<Value, String> {
 #[cfg(not(unix))]
 fn forward(_name: &str, _args: Value) -> Result<Value, String> {
     Err("not supported on this platform".into())
+}
+
+/// A command's argument schema with the optional `instance` added.
+fn with_instance(schema: &str) -> Value {
+    let mut v = serde_json::from_str::<Value>(schema).unwrap_or_else(|_| json!({"type": "object", "properties": {}}));
+    if !v["properties"].is_object() {
+        v["properties"] = json!({});
+    }
+    v["properties"]["instance"] = json!({
+        "type": "integer",
+        "description": "process id of the BetterCAD window to use (see instances); default is the most recently started"
+    });
+    v
 }
 
 /// One line in, at most one line out.
@@ -65,15 +97,13 @@ pub fn handle(msg: &Value, call: &mut dyn FnMut(&str, Value) -> Result<Value, St
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "bettercad", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Tools to read and change the part open in BetterCAD while the user works on it. Start with status and tree; every change returns the rebuild result; use screenshot to look.",
+                "instructions": "Tools to read and change the part open in BetterCAD while the user works on it. Start with status and tree; every change returns the rebuild result; use screenshot to look. If more than one BetterCAD window may be open, call instances first and pass the pid you want as `instance`; without it every tool goes to the most recently started window.",
             }))
         }
         "ping" => ok(json!({})),
         "tools/list" => {
-            let tools: Vec<Value> = COMMANDS
-                .iter()
-                .map(|c| json!({"name": c.name, "description": c.help, "inputSchema": serde_json::from_str::<Value>(c.schema).unwrap_or(json!({"type": "object"}))}))
-                .collect();
+            let mut tools: Vec<Value> = COMMANDS.iter().map(|c| json!({"name": c.name, "description": c.help, "inputSchema": with_instance(c.schema)})).collect();
+            tools.push(json!({"name": INSTANCES, "description": crate::remote::INSTANCES_HELP, "inputSchema": {"type": "object", "properties": {}}}));
             ok(json!({ "tools": tools }))
         }
         "tools/call" => {
@@ -82,7 +112,7 @@ pub fn handle(msg: &Value, call: &mut dyn FnMut(&str, Value) -> Result<Value, St
                 Value::Null => json!({}),
                 a => a.clone(),
             };
-            let result = if crate::cmd::spec(name).is_none() {
+            let result = if name != INSTANCES && crate::cmd::spec(name).is_none() {
                 Err(format!("unknown tool '{}'", name))
             } else {
                 call(name, args)
@@ -110,6 +140,55 @@ mod tests {
     }
 
     #[test]
+    fn every_tool_takes_an_instance_and_instances_is_listed() {
+        let r = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &mut never).unwrap();
+        let tools = r["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), COMMANDS.len() + 1);
+        for t in tools {
+            let instance = &t["inputSchema"]["properties"]["instance"];
+            if t["name"] == INSTANCES {
+                assert!(instance.is_null(), "the instances tool itself takes no instance");
+            } else {
+                assert_eq!(instance["type"], "integer", "{} has no instance argument", t["name"]);
+            }
+        }
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&INSTANCES), "{:?}", names);
+        // the schema of a command that takes arguments keeps them
+        let pad = tools.iter().find(|t| t["name"] == "add_feature").unwrap();
+        assert!(pad["inputSchema"]["properties"]["kind"].is_object());
+        assert_eq!(pad["inputSchema"]["required"][0], "kind");
+    }
+
+    #[test]
+    fn instances_is_callable_as_a_tool() {
+        let mut call = |name: &str, _: Value| {
+            assert_eq!(name, INSTANCES);
+            Ok(json!({"instances": [{"pid": 7, "default": true}]}))
+        };
+        let r = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "instances"}}), &mut call).unwrap();
+        assert!(r["result"]["isError"].is_null(), "{}", r);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("\"pid\": 7"), "{}", r);
+    }
+
+    #[test]
+    fn take_instance_reads_a_pid_and_removes_it() {
+        let mut args = json!({"id": 4, "instance": 7008});
+        assert_eq!(take_instance(&mut args).unwrap(), Some(7008));
+        assert_eq!(args, json!({"id": 4}), "the app must not see 'instance'");
+
+        let mut args = json!({"id": 4});
+        assert_eq!(take_instance(&mut args).unwrap(), None);
+        assert_eq!(take_instance(&mut json!({"instance": null})).unwrap(), None);
+        assert_eq!(take_instance(&mut json!({})).unwrap(), None);
+
+        for bad in [json!({"instance": "7008"}), json!({"instance": -1}), json!({"instance": 1.5}), json!({"instance": 99999999999i64})] {
+            let e = take_instance(&mut bad.clone()).unwrap_err();
+            assert!(e.contains("process id"), "{} -> {}", bad, e);
+        }
+    }
+
+    #[test]
     fn initialize_echoes_known_version() {
         let r = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}), &mut never).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
@@ -132,7 +211,7 @@ mod tests {
         assert_eq!(r["id"], "a");
         let r = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}), &mut never).unwrap();
         let tools = r["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), crate::cmd::COMMANDS.len());
+        assert_eq!(tools.len(), crate::cmd::COMMANDS.len() + 1, "every command, plus instances");
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object" && t["description"].is_string()));
     }
 

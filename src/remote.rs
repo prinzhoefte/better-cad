@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 /// How long the app may take to answer one request.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What `instances` does, for `bettercad ctl --help` and the MCP tool list.
+pub const INSTANCES_HELP: &str = "The running BetterCAD windows: process id and what each has open. Pass a pid as `instance` to work on one of them; without it the most recently started window is used.";
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Request {
     pub id: u64,
@@ -274,6 +277,36 @@ mod unix {
         Err("BetterCAD is not running: open it first".into())
     }
 
+    /// Every running instance, newest first: its pid and what it has open. Instances that do
+    /// not answer are left out (and their stale socket removed).
+    pub fn instances() -> Vec<Value> {
+        instances_in(&socket_dir())
+    }
+
+    pub fn instances_in(dir: &Path) -> Vec<Value> {
+        let mut out = vec![];
+        for p in sockets(dir) {
+            let Some(pid) = p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u32>().ok()) else { continue };
+            match call(&p, "status", serde_json::json!({})) {
+                Ok(r) if r.ok => {
+                    let st = r.result.unwrap_or(Value::Null);
+                    out.push(serde_json::json!({
+                        "pid": pid,
+                        "default": out.is_empty(),
+                        "name": st["name"],
+                        "path": st["path"],
+                        "unsaved": st["unsaved"],
+                    }));
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        out
+    }
+
     /// Sends one request and waits for its answer.
     pub fn call(path: &Path, cmd: &str, args: Value) -> Result<Response, String> {
         let mut s = UnixStream::connect(path).map_err(|e| format!("cannot reach BetterCAD ({})", e))?;
@@ -378,6 +411,36 @@ mod tests {
         assert_eq!(find_instance_in(&d, None).unwrap(), d.join("11.sock"));
         assert_eq!(find_instance_in(&d, Some(10)).unwrap(), d.join("10.sock"));
         assert!(find_instance_in(&d, Some(12)).is_err());
+    }
+
+    fn serve_status(srv: Server, name: &'static str) {
+        std::thread::spawn(move || {
+            let _keep = &srv;
+            while let Ok(inc) = srv.rx.recv() {
+                let r = Response::ok(inc.req.id, json!({"name": name, "path": format!("/parts/{}.bcpart", name), "unsaved": false}));
+                let _ = inc.reply.send(r);
+            }
+        });
+    }
+
+    #[test]
+    fn instances_lists_live_windows_newest_first() {
+        let d = tmp("inst");
+        serve_status(start_server_at(&d.join("10.sock")).unwrap(), "lower");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        serve_status(start_server_at(&d.join("11.sock")).unwrap(), "upper");
+        let stale = d.join("12.sock");
+        drop(UnixListener::bind(&stale).unwrap());
+
+        let v = instances_in(&d);
+        assert_eq!(v.len(), 2, "{:?}", v);
+        assert_eq!(v[0]["pid"], 11);
+        assert_eq!(v[0]["name"], "upper");
+        assert_eq!(v[0]["default"], true);
+        assert_eq!(v[1]["pid"], 10);
+        assert_eq!(v[1]["name"], "lower");
+        assert_eq!(v[1]["default"], false);
+        assert!(!stale.exists(), "a socket nobody listens on should be cleaned up");
     }
 
     #[test]

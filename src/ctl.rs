@@ -7,6 +7,9 @@ use std::path::PathBuf;
 const USAGE: &str = "usage: bettercad ctl [--instance PID] [--out FILE.png] <command> [json-args]
   e.g. bettercad ctl edit_feature '{\"id\":4,\"set\":{\"length\":25}}'
        bettercad ctl --out view.png screenshot '{\"view\":\"iso\"}'
+       bettercad ctl instances
+With several windows open, --instance PID (or $BETTERCAD_INSTANCE) picks one; the default is
+the most recently started.
 Exit codes: 0 done, 1 the command failed, 2 BetterCAD is not running.";
 
 pub struct CtlArgs {
@@ -50,6 +53,7 @@ fn help() -> String {
     for c in COMMANDS {
         s += &format!("  {:w$}  {}\n", c.name, c.help, w = w);
     }
+    s += &format!("  {:w$}  {}\n", crate::mcp::INSTANCES, crate::remote::INSTANCES_HELP, w = w);
     s + "\n" + USAGE
 }
 
@@ -65,8 +69,9 @@ pub fn main(args: &[String]) -> i32 {
             return 1;
         }
     };
-    if spec(&a.cmd).is_none() {
-        let names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
+    if a.cmd != crate::mcp::INSTANCES && spec(&a.cmd).is_none() {
+        let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
+        names.push(crate::mcp::INSTANCES);
         eprintln!("bettercad ctl: unknown command '{}'. Commands: {}", a.cmd, names.join(", "));
         return 1;
     }
@@ -75,7 +80,11 @@ pub fn main(args: &[String]) -> i32 {
 
 #[cfg(unix)]
 fn run(a: CtlArgs) -> i32 {
-    use crate::remote::{base64_decode, call, find_instance};
+    use crate::remote::{base64_decode, call, find_instance, instances};
+    if a.cmd == crate::mcp::INSTANCES {
+        println!("{}", serde_json::to_string_pretty(&json!({ "instances": instances() })).unwrap_or_default());
+        return 0;
+    }
     let path = match find_instance(a.instance) {
         Ok(p) => p,
         Err(e) => {

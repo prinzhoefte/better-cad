@@ -11,6 +11,14 @@ The MCP tools (`bettercad` server, see `.mcp.json`) and `bettercad ctl <command>
 are the same commands with the same arguments. Use whichever is available. With ctl, run
 the binary the user runs (usually `./target/release/bettercad`); `ctl --help` lists the commands.
 
+## Which window
+
+The user may have more than one BetterCAD open, each with its own part. `instances` lists them:
+the process id of each, what it has open, and which one is the default (the most recently
+started). Every other command takes an optional `instance` with a pid from that list; with ctl
+it is `--instance PID`. Without it, commands go to the default window — so if two are open, call
+`instances` first and say which part you are working on, instead of guessing.
+
 ## The loop
 
 1. `status`: what is open, the workbench, what the user is editing, and **what they have
