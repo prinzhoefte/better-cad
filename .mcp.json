@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bettercad": {
+      "command": "./target/release/bettercad",
+      "args": ["mcp"]
+    }
+  }
+}
