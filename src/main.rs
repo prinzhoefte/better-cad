@@ -6,6 +6,7 @@ mod cmd_sketch;
 mod files;
 mod geom;
 mod model;
+mod remote;
 mod panels;
 mod dims;
 mod dressup;
